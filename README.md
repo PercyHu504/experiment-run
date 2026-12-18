@@ -1,149 +1,149 @@
-**简体中文** · [English](README.en.md)
+**English** · [简体中文](README.zh-CN.md)
 
 # Experiment Run
 
-**Experiment Run 的起点是研究问题已经收敛，实验计划（Plan）已经人工确认。** 你确定要验证什么、怎么比较、怎样算完成。Skill 负责把这份 Plan 拆成任务，按预算组织执行、监控进度，并在中断后恢复。
+**Experiment Run starts with a settled research question and a plan that a human has approved.** You decide what to test, how to compare results, and what counts as done. The skill breaks that plan into tasks, coordinates execution within budget, monitors progress, and helps you recover after interruptions.
 
 > [!IMPORTANT]
-> **使用 GPU 必须获得人工明确授权。** 确认 Plan 只代表认可实验方案。即使 GPU 空闲，主代理和子代理也不能自行授权使用。硬件试跑、正式运行、并发验证和重试都必须在授权范围内。
+> **GPU use requires explicit human authorization.** Plan approval alone covers the experimental design. Neither the lead nor a subagent can grant itself GPU access, even when a device is idle. Hardware pilots, production runs, concurrency probes, and retries must all stay within the authorized scope.
 
-[快速开始](#快速开始) · [任务拆分](#实验怎么拆成任务) · [代理配置](#需要几个子代理) · [聚合监控](#监控信号如何汇合) · [Token 节省](#如何节省-token) · [异常处理](#常见问题怎么处理) · [安装与试用](#安装与试用)
+[Quick start](#quick-start) · [Tasks](#break-the-work-into-tasks) · [Agents](#how-many-subagents-to-use) · [Monitoring](#how-monitoring-works) · [Token savings](#how-token-savings-work) · [Troubleshooting](#troubleshooting) · [Installation and demo](#installation-and-demo)
 
-## 快速开始
+## Quick start
 
-[安装 Skill](#安装与试用) 后，在项目中打开 Codex。将示例路径换成你的 Plan 路径，填好授权的 GPU 编号、总时限和每卡并发上限，即可用下面的提示词启动多卡实验。
-
-```text
-我已确认 plans/experiment.md 的当前版本，研究问题和实验方案已定。
-我授权本次实验使用多张 GPU，设备编号为 ____（用逗号分隔）。
-从首次占用任一张卡起，整次实验最多运行 ____ 小时，每张卡最多同时运行 ____ 个任务。
-
-请用 $experiment-run 执行这份 Plan。先检查环境和资源，完成试跑。
-优先将已就绪的独立任务分配到不同的授权 GPU 上并行执行，再按每张卡实测的安全容量增加并发。
-完成后汇总结果。若需使用授权范围外的 GPU、提高并发上限、延长时间或修改方案，先暂停受影响的工作，等我确认。
-```
-
-主代理会先核对 Plan 版本、执行入口、授权范围和停止条件。**留空不代表无限授权。** 已有明确且仍有效的人工授权时，范围内的工作无需重复确认。若授权范围不明确，主代理会在使用 GPU 前请你补充。
-
-**只想先检查能否执行？** 可以这样说。
+[Install the skill](#installation-and-demo) and open Codex in your project. Replace the example plan path and fill in the GPU IDs, overall time limit, and per-GPU concurrency limit to start a multi-GPU run.
 
 ```text
-$experiment-run 只读检查我已确认的 plans/experiment.md，列出依赖、资源需求和阻塞项。
-本次不授权 GPU，不启动任何实验。
+I approve the current version of plans/experiment.md. The research question and design are settled.
+I authorize this multi-GPU run on devices ____ (enter comma-separated GPU IDs).
+Limit the entire run to ____ hours from first use of any GPU, with at most ____ concurrent jobs per GPU.
+
+Use $experiment-run to execute this plan. Check the environment and resources, then run the pilot.
+Spread independent ready tasks across the authorized GPUs first. Increase concurrency within each GPU's verified safe capacity.
+Summarize the results when done. If you need an unlisted GPU, a higher concurrency limit, more time, or a change to the plan, pause the affected work and ask me first.
 ```
 
-**谁来盯进度，谁来做决定？** 接入项目的调度器和监控程序后，本地程序持续采集队列状态、资源占用和心跳。主代理负责核实告警、排查失败原因，并在授权范围内决定能否扩大并发。
+The lead first checks the plan version, entry point, authorization, and stop conditions. **Blank fields never grant unlimited access.** An explicit, valid human grant covers work within its scope without repeated confirmation. If the scope is unclear, the lead asks for clarification before using any GPU.
 
-![正式实验与并发验证队列、GPU 调度、异常恢复和主代理存活信号汇入聚合监控程序，待处理事件可由观察员转交或由主代理直接检查](assets/experiment-run.png)
+**Want a readiness check first?** Try this request.
 
-## 实验怎么拆成任务
+```text
+$experiment-run Review my approved plans/experiment.md in read-only mode. List dependencies, resource requirements, and blockers.
+I do not authorize GPU use. Do not launch any experiments.
+```
 
-拆分时先问两个问题。**这一步必须等谁的输出？如果失败，最小需要重做哪一部分？** 把能独立验收和恢复的工作分开。只有真正需要上游结果的步骤才等待。
+**Who watches the jobs, and who makes decisions?** Once connected to your scheduler and monitoring tools, local processes track queues, resource use, and heartbeats. The lead agent verifies alerts, investigates failures, and decides whether to increase concurrency within the authorized limits.
 
-| 阶段 | 具体任务 | 进入下一步的依据 |
+![The experiment queue, concurrency probes, GPU scheduler, recovery alerts, and lead agent health feed an event monitor. The lead agent can read pending events directly or use an optional observer.](assets/experiment-run.en.png)
+
+## Break the work into tasks
+
+Start with two questions. **Whose output does this step need? If it fails, how little work can we repeat?** Separate tasks that can be verified and recovered independently. Wait only when a step needs an upstream result or a required check.
+
+| Stage | Work | Evidence to proceed |
 | --- | --- | --- |
-| 1. 核对 Plan 和授权 | 对照人工确认的版本，核对输入、比较规则、访问权限、预算和停止条件 | 分别记录 Plan 确认和 GPU 授权范围，见[实验记录](references/run-record.md) |
-| 2. 编排依赖 | 列出任务、负责人、输入和输出。标出能并行的分支，估算最早可用 GPU 的时间 | 每处等待都能指向所需的文件、授权或安全检查 |
-| 3. 小规模验证 | 先做静态检查、CPU 模拟和独立进程演练。需要硬件时，再按授权做资源测量、单个试跑和小批验证 | 真实入口能运行，结果可校验，资源峰值有记录 |
-| 4. 批量执行 | 将就绪任务放入正式队列。需要提高并发时，单独验证新增负载 | 每次启动都有任务编号、资源预留和独立输出目录 |
-| 5. 监控与恢复 | 从启动开始检查进度。首个有效结果通过验证后，日常采样交给本地程序 | 发生异常时能定位到具体任务、执行记录和原始证据 |
-| 6. 验收与汇总 | 逐项核对结果、缺失项、失败记录和资源释放情况，再生成报告 | 预期任务与实际产物对应，未解决的问题单独列出 |
+| 1. Verify the plan and permissions | Check inputs, comparison rules, access permissions, budgets, and stop conditions against the human-approved version. | Separate entries for plan approval and GPU authorization in the [run record](references/run-record.md). |
+| 2. Map dependencies | Identify tasks, owners, inputs, and outputs. Mark parallel branches and estimate when the first GPU can start work. | Each dependency points to a required artifact, authorization, or safety check. |
+| 3. Validate at small scale | Run static checks, a CPU simulation, and a fresh-process rehearsal. Where applicable and authorized, measure hardware use, run one pilot, then a small batch. | The real entry point works, outputs pass checks, and resource peaks are recorded. |
+| 4. Launch the batch | Queue ready work. Test extra load separately before raising concurrency. | Each attempt has an ID, a resource reservation, and its own output directory. |
+| 5. Monitor and recover | Check progress from startup. After verifying the first useful result, leave routine sampling to local processes. | Each incident can be traced to a task, an attempt, and the original evidence. |
+| 6. Verify and report | Reconcile results, missing work, failures, and resource release before reporting. | Expected tasks match recorded outputs, with open issues listed separately. |
 
-例如，两个独立分支共用一份已验证的输入。输入就绪后，两边可以同时开始，先完成的一边可以先校验产物。只有比较两边结果时，才需要等它们都完成。若报告生成失败，可以用已验证的产物重新生成报告。
+Suppose two independent branches share a verified input. Both can start as soon as that input is ready. Whichever finishes first can validate its outputs immediately. Only the comparison needs both results. If report generation fails, regenerate it from the verified outputs.
 
-### 为什么有两条队列
+### Why two queues?
 
-- **正式实验队列**承载计划内的工作。调度器优先让就绪任务用上获准且有余量的 GPU，再按每张卡已经验证的安全并发数补位。
-- **并发验证队列**回答“同一张卡还能安全地多跑一个任务吗”。在有授权和预算的情况下，保留正在运行的 `N` 个同类任务，只增加 1 个验证任务。核对实际计算是否重叠、显存峰值、数值结果和进度，全部通过后才考虑采用 `N+1`。
+- **The experiment queue** runs the planned work. The scheduler spreads ready jobs across eligible GPUs with enough headroom, then fills each device up to its verified safe concurrency.
+- **The concurrency probe queue** tests whether one GPU can safely run another job. With permission and budget, keep `N` comparable jobs running and add one probe. Check actual overlap, peak memory, numerical agreement, and progress before adopting `N+1`.
 
-两条队列共用资源预算，分别记录结果。验证失败时，停止对应的扩容尝试，其他安全任务继续。纯 CPU 工作或无需验证并发的实验可以省略第二条队列。参见[并发决策示例](references/rollout.md#try-a-single-decision)。
+Both queues share a resource budget and record outcomes separately. If a probe fails, stop that expansion while other safe work continues. CPU-only runs and experiments that need no concurrency trials can omit the probe queue. See the [worked example](references/rollout.md#try-a-single-decision).
 
-## 需要几个子代理
+## How many subagents to use
 
-**建议从 1 个主代理、最多 2 个同时工作的子代理开始。** 主代理核对人工授权，管理预算、异常处置和最终验收。两个子代理名额按阶段复用，通常一个处理独立工作，另一个做核对或观察。短任务可以只用主代理。
+**Start with one lead agent and at most two active subagents.** The lead owns the budget, checks permissions, handles incidents, and signs off on results. Reuse the two slots across stages. Typically, one subagent handles an independent task while another checks evidence or observes. Short jobs can use the lead alone.
 
-| 子代理角色 | 建议数量 | 什么时候启用 | 交付什么 |
+| Role | Suggested count | When to use it | Deliverable |
 | --- | --- | --- | --- |
-| 实现与排障 | 0–2 | 有能独立修改、单独验证的模块 | 最小改动、复现步骤和测试结果 |
-| 独立审查 | 0–1 | 选择规则、数据权限、并发安全或恢复逻辑发生重要变化 | 只读检查发现、影响范围和证据 |
-| 结果核对 | 0–1 | 需要汇总大量任务状态、校验记录或缺失项 | 结构化清单和原始记录位置 |
-| 轻量观察员 | 0–1 | 运行稳定、等待时间长，且宿主支持委派 | 在一次限时等待内原样转交一个结果 |
+| Implementation and debugging | 0–2 | Modules can be changed and tested independently. | A focused patch, reproduction steps, and test results. |
+| Independent review | 0–1 | A change affects selection rules, data access, concurrency safety, or recovery. | Read-only findings, affected scope, and evidence. |
+| Results verification | 0–1 | Many task states, validation records, or missing outputs need reconciliation. | A structured inventory with links to original records. |
+| Lightweight observer | 0–1 | The run is stable, the wait is long, and the host supports delegation. | One unchanged observation from a bounded wait. |
 
-表中数字是各角色可选的数量，所有角色共享你设定的同时工作人数上限。例如，排障阶段可用 1 名实现者和 1 名审查者，进入稳定运行后可只保留 1 名观察员。需要修改同一份文件时，安排一人写入。没有独立任务时可以释放全部名额。
+All roles share your chosen concurrency limit. For example, pair a developer with a reviewer during debugging, then keep only an observer during a stable run. Assign a single writer to each shared file. Release all slots when there is no independent work.
 
-分配角色时，复杂排障和独立审查优先使用推理能力强的模型。批量核对优先用脚本，需要整理摘要时再用轻量模型。观察员只需要能可靠地执行只读检查和转交结果。
+Use strong reasoning models for complex debugging and independent review. Prefer scripts for bulk checks and a lightweight model for summaries. An observer only needs to perform a reliable read-only check and relay the result.
 
-**子代理数量和 GPU 并发数分开设置。** 多开一个子代理不会增加 GPU 容量。任务调度、资源采样和存活检查由本地程序承担，无需为每张卡或每个任务各设一个代理。
+**Set agent counts and GPU concurrency separately.** Adding a subagent does not increase GPU capacity. Local processes handle scheduling, resource sampling, and health checks, so you can monitor multiple GPUs and jobs without assigning an agent to each one.
 
-### 自定义分工
+### Customize the roles
 
-在支持子代理的环境里，把下面这段话加到请求中即可。数字是给主代理的协作建议，实际可用人数受宿主限制。只想单代理运行时，把上限改成 0。
-
-```text
-$experiment-run 检查已人工确认的 Plan 能否执行，暂不启动任务或使用 GPU。
-最多同时使用 2 个子代理。先让 1 个检查依赖，另 1 个独立核对资源预算。
-列出哪些任务能并行、哪些必须等待，以及每一步失败后从哪里恢复。
-后续若获准执行，稳定运行时最多使用 1 个轻量观察员，每个观察窗口 600 秒。
-所有告警由主代理核实，子代理不得自行重试或增加资源。
-```
-
-## 监控信号如何汇合
-
-一次检查覆盖当前控制程序、正式队列和所有已登记的并发验证队列。普通心跳留在本地。需要判断的信号汇到同一个入口，让主代理在一处核对。
+If your host supports delegation, adapt this prompt. The numbers are suggestions subject to host limits. To use only the lead agent, set the limit to zero and omit the delegations.
 
 ```text
-正式实验队列 ──────┐
-并发验证队列 ──────┤
-GPU 资源调度器 ────┤
-异常与恢复事件 ────┼──▶ 聚合监控程序
-主代理存活检查 ────┘          │
-                              ▼
-                       统一待处理事件
-                              │
-                   ┌──────────┴──────────┐
-                   ▼                     ▼
-            可选轻量观察员            主代理
+$experiment-run Check whether the human-approved plan is ready to run. Do not launch jobs or use GPUs.
+Use at most two subagents at once. Have one check dependencies and the other independently verify the resource budget.
+List what can run in parallel, what must wait, and where to resume if each step fails.
+If execution is later authorized, use at most one lightweight observer during stable periods, with 600-second windows.
+The lead must verify every alert. Subagents may not retry jobs or increase resource use on their own.
 ```
 
-两条出口代表两种接收方式。**主代理可以直接检查，也可以委派观察员限时等待一次。** 观察员只转交信号。主代理回到原始记录核实后，才决定是否确认告警、修复或重试。
+## How monitoring works
 
-例如，正式实验仍在正常运行，并发验证队列却报告显存不足。如果只看正式队列，这条告警就容易被漏掉。聚合监控会把它连同来源一起交给主代理，主代理可以单独处理扩容问题，让健康的任务继续运行。
+One check covers the active controller, the experiment queue, and all registered probe queues. Routine heartbeats stay local. Signals that need a decision reach the lead through one interface.
 
-- **启动和关键阶段**由主代理直接检查。第一个有效结果只能说明启动成功，整批完成还要逐项验收。
-- **稳定运行时**，可从 600 秒的[观察窗口](references/observer.md)开始。脚本支持 90–3600 秒，最后 60 秒留给转交结果。若观察员失联或超过期限，主代理直接读取当前状态。
-- **主代理没有按时接手时**，已接入的[独立看护服务](references/watchdog.md)保留待处理告警。即使备用接收方收到消息，原告警仍由主代理核实和处理。
+```text
+Experiment queue   ──────┐
+Concurrency probes ──────┤
+GPU scheduler      ──────┤
+Alerts & recovery  ──────┼──▶ Event monitor
+Lead agent health  ──────┘          │
+                                    ▼
+                             Pending events
+                                    │
+                         ┌──────────┴──────────┐
+                         ▼                     ▼
+                 Optional observer         Lead agent
+```
 
-图中展示的是完整接入后的分工。仓库提供编排指引、并发建议和[只读聚合检查](references/monitoring.md)。实际启动、资源预留、事件持久化和后台看护由项目或运行平台提供。安装 Skill 本身不会启动服务。
+**The lead can check directly or delegate one bounded wait to an observer.** The observer only forwards the signal. The lead checks the original evidence before acknowledging an alert, repairing a fault, or retrying a job.
 
-## 如何节省 Token
+For example, the main experiment can keep running while a concurrency probe runs out of memory. Watching only the experiment queue could hide that alert. The monitor returns the signal and its source so the lead can investigate the failed expansion while healthy jobs continue.
 
-**本地照常检查，只有需要判断或等待到期时，才把结果发给模型。** 例如，监控脚本每 15 秒检查一次进度，即使连续 10 分钟都没有异常，主代理也只需收到一条等待到期的消息。中途发现告警，脚本会在检测到它的那次检查中提前返回。
+- **At startup and critical decisions**, the lead checks directly. A first valid result confirms startup. The whole batch still needs verification.
+- **During stable periods**, try a 600-second [observation window](references/observer.md). The helper supports 90–3,600 seconds and reserves the final 60 seconds for delivery. If the observer disappears or misses its deadline, the lead reads the current state directly.
+- **If the lead misses a deadline**, an integrated [independent watchdog](references/watchdog.md) keeps the alert open. A standby recipient can confirm delivery. The lead still needs to investigate and resolve the original alert.
 
-- **减少重复消息。** 一次本地等待同时检查已接入的队列和事件源。普通心跳和进度更新留在本地。
-- **缩短每条消息。** 先返回状态、事件编号和来源等必要字段。主代理需要排障时，再读取对应的原始记录。
-- **减少重复上下文。** 给子代理分配具体问题、必要文件和返回格式。主代理能直接长时间等待时，可以省去观察员的交接开销。
+The diagram shows a fully integrated setup. This repository provides orchestration guidance, concurrency recommendations, and [read-only monitoring](references/monitoring.md). Your project or platform supplies job launch, reservations, durable event storage, and background supervision. Installing the skill starts no services.
 
-### 能节省多少
+## How token savings work
 
-下面的[模拟回放](examples/monitor_tokens.py)只比较**减少重复消息**这一项。两种方式调用同一个[监控脚本](scripts/wait_for_decision.py)的等待函数，在模拟的 1 小时内每 15 秒检查一次，共 240 次。逐次检查时，每次都返回一条 JSON。本地等待时，每次最多等 600 秒，遇到告警提前返回。两种方式检测到的告警内容和时间均一致。
+**Keep checking locally. Send a result to the model when a decision is needed or the wait expires.** For example, the monitor can check every 15 seconds for 10 quiet minutes and return just one timeout message. If it detects an alert, it returns on that check.
 
-| 告警频率 | 返回消息数（逐次 → 等待） | JSON 输入 Token（逐次 → 等待） | 减少比例 |
+- **Send fewer messages.** One local wait covers the connected queues and event sources. Routine heartbeats and progress updates stay local.
+- **Keep each message short.** Return the relevant status, event ID, and source first. The lead can open the original records when investigating.
+- **Avoid repeating context.** Give subagents a specific question, the files they need, and a requested output format. Skip the observer handoff when the lead can wait just as long directly.
+
+### How much can you save?
+
+This [reproducible simulation](examples/monitor_tokens.py) isolates the effect of **sending fewer messages**. Both approaches use the same [monitoring function](scripts/wait_for_decision.py) to check 240 samples, 15 seconds apart, over one simulated hour. The baseline returns JSON on every check. The local wait returns after at most 600 seconds or earlier on an alert. The script verifies that both approaches detect the same alerts at the same times with identical contents.
+
+| Alert frequency | Messages (poll → wait) | JSON input tokens (poll → wait) | Reduction |
 | --- | ---: | ---: | ---: |
-| 全程无告警 | 240 → 6 | 1,680 → 42 | **97.5%** |
-| 每 5 分钟一次 | 240 → 12 | 1,953 → 357 | **81.7%** |
-| 每分钟一次 | 240 → 60 | 3,044 → 1,784 | **41.4%** |
-| 每次检查都有告警 | 240 → 240 | 7,134 → 7,134 | **0%** |
+| No alerts | 240 → 6 | 1,680 → 42 | **97.5%** |
+| Every 5 minutes | 240 → 12 | 1,953 → 357 | **81.7%** |
+| Every minute | 240 → 60 | 3,044 → 1,784 | **41.4%** |
+| Every check | 240 → 240 | 7,134 → 7,134 | **0%** |
 
-**这些比例只计算监控返回的 JSON 文本。** 例如，无告警时，每条 `WAIT_TIMEOUT` 消息含行尾换行共 7 个 Token。将 240 条减到 6 条，便少传了 1,638 个 Token。回放使用 `o200k_base` 逐条分词，没有调用模型。表中未计入提示词、会话历史、工具调用格式、模型输出和子代理开销。
+**These percentages cover only the JSON text returned by the monitor.** In the quiet case, each `WAIT_TIMEOUT` message takes 7 tokens including the trailing newline. Sending 6 messages instead of 240 saves 1,638 tokens. The replay tokenizes each message separately with `o200k_base` and makes no model calls. The counts exclude prompts, conversation history, tool wrappers, model output, and subagent overhead.
 
-回放中每条告警只出现一次。实际运行中，未处理的告警可能反复返回，节省就会变少。如果平台已经只在有事件时通知模型，或单次工具等待时间很短，额外节省也可能很少。
+Each simulated alert occurs once. In practice, unresolved alerts can trigger repeated returns and reduce savings. If your platform already notifies the model only on events or limits tools to short waits, additional savings may also be small.
 
-换算到整次任务，假设监控消息原本占总 Token 的 10%，每 5 分钟有一次告警，其他用量不变，预计总量减少 **约 8.2%**（10% × 81.7%）。实际用量需要对照同类任务，合计主代理和全部子代理的输入与输出。缓存命中还会影响费用。
+For a whole-task estimate, suppose monitoring messages originally accounted for 10% of all tokens. With one alert every five minutes and all other usage unchanged, the estimated reduction is **about 8.2%** (10% × 81.7%). To measure actual usage, compare matched tasks and sum input and output tokens across the lead and all subagents. Cache hits also affect cost.
 
 <details>
-<summary>复现表格</summary>
+<summary>Reproduce the table</summary>
 
-在仓库根目录的独立 Python 环境中运行以下命令。只有这个示例需要 `tiktoken`，首次运行可能下载分词表。
+Run these commands in an isolated Python environment from the repository root. Only this example needs `tiktoken`. Its first run may download the encoding table.
 
 ```bash
 python3 -m pip install tiktoken==0.12.0
@@ -152,36 +152,36 @@ python3 -B examples/monitor_tokens.py
 
 </details>
 
-## 常见问题怎么处理
+## Troubleshooting
 
-| 遇到的情况 | 先检查什么 | 怎么处理 |
+| Situation | Check first | What to do |
 | --- | --- | --- |
-| 有空闲 GPU，任务却在排队 | 任务依赖、授权范围、预留名额、显存余量和主机配额 | 区分缺少输入与资源受限。重新检查全部获准设备，让其他就绪任务先走 |
-| 增加并发后显存不足 | 失败的是验证任务还是正式任务，哪些进程仍占用资源 | 暂停该并发级别的扩展，保留失败记录。重新验证前沿用已确认安全的配置 |
-| 日志很久没有更新 | 任务 ID、进程启动时间、心跳、进度计数和最近产物 | 仍在推进就继续观察。证据不足时记为 `UNKNOWN`，先查清状态再重试 |
-| 会话断开，担心重复提交 | 原任务是否仍在运行，已有结果是否与输入、代码版本匹配 | 重新接管运行中的任务，复用已验证结果。只恢复确实缺失且获准重试的部分 |
-| 同一个错误反复出现 | 首次报错、失败原因、已用重试次数和修复记录 | 确定性错误先修复并做针对性测试。确认属于临时故障后，才在剩余预算内重试 |
-| 正式队列完成，仍有验证任务或告警 | 验证队列、待处理事件、输出文件和资源预留 | 分别核对每个分支。仅收到 `PRODUCTION_DONE` 时，继续检查剩余工作 |
+| Jobs are waiting despite idle GPUs | Dependencies, permissions, reservations, memory headroom, and host quotas. | Identify missing inputs or resource constraints. Recheck all eligible devices and keep other ready work moving. |
+| Memory runs out after increasing concurrency | Which job failed, whether it was a probe, and which processes still hold memory. | Stop expanding at that level. Preserve failure evidence and use a verified safe configuration until revalidation. |
+| Logs have gone quiet | Job identity, process start time, heartbeat, progress counters, and recent artifacts. | Keep observing if work is advancing. Mark uncertain outcomes `UNKNOWN` and reconcile before retrying. |
+| The session disconnected | Whether jobs are still running and whether saved outputs match the inputs and code revision. | Reattach to live jobs, reuse verified results, and recover only confirmed missing work within scope. |
+| The same error keeps recurring | First failure, root cause, previous retry counts, and repair history. | Fix deterministic faults and run focused tests. Retry unchanged only for confirmed transient failures within budget. |
+| The main queue finished but probes or alerts remain | Probe queues, pending events, outputs, and reservations. | Check every branch. After `PRODUCTION_DONE`, verify the remaining work before closing the run. |
 
-## 安装与试用
+## Installation and demo
 
-将仓库克隆到 [Codex 的个人技能目录](https://developers.openai.com/codex/skills/)。已安装同名 Skill 时，先确认要使用的版本。
+Clone the repository into your [personal Codex skills directory](https://developers.openai.com/codex/skills/). If a skill with the same name is already installed, check which version you want to use first.
 
 ```bash
 git clone https://github.com/PercyHu504/experiment-run.git ~/.agents/skills/experiment-run
 ```
 
-在项目中输入 `$` 选择 `experiment-run`。按[快速开始](#快速开始)授权执行，或参考[分工提示词](#自定义分工)分配任务。要核对已有任务，可以直接使用下面的只读请求。
+In your project, type `$` and select `experiment-run`. Use the [quick start](#quick-start) to authorize execution or [customize the roles](#customize-the-roles). For existing work, try this read-only request.
 
 ```text
-$experiment-run 只读检查这次运行的任务清单和状态记录。
-列出已完成、运行中、等待中、失败和无法确认的任务。
-每项给出证据位置与下一步。不要提交、停止或重试任务。
+$experiment-run Inspect the task inventory and status records for this run in read-only mode.
+List completed, running, waiting, failed, and unconfirmed tasks.
+For each, give the evidence location and next step. Do not submit, stop, or retry jobs.
 ```
 
-### 本地演示
+### Local demo
 
-下面用一个临时目录模拟暂停信号。示例使用 Linux 和 Python 3.10，不读取实验数据，也不占用 GPU。
+Simulate a hold in a temporary directory. This example was tested on Linux with Python 3.10 and needs no experiment data or GPU.
 
 ```bash
 cd ~/.agents/skills/experiment-run
@@ -190,13 +190,13 @@ touch "$demo/HOLD" &&
 python3 -B scripts/wait_for_decision.py --root "$demo" --timeout 0
 ```
 
-脚本会保留暂停标记，返回下面的 JSON。退出码 `0` 表示发现了需要检查的信号。
+The script leaves the hold marker in place and returns the following JSON. Exit code `0` means it found a signal to review.
 
 ```json
 {"status": "HOLD", "source": "HOLD"}
 ```
 
-### 运行测试
+### Run the tests
 
 ```bash
 cd ~/.agents/skills/experiment-run
