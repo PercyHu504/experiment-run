@@ -1,0 +1,4 @@
+interface:
+  display_name: "experiment-run"
+  short_description: "Run reviewed experiments with staged, recoverable execution"
+  default_prompt: "Use $experiment-run to execute the reviewed plan and spec I provide within the authorized resource budget."
