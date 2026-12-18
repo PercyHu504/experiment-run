@@ -11,16 +11,19 @@
 
 ## Quick start
 
-[Install the skill](#installation-and-demo) and open Codex in your project. You can confirm the plan, authorize GPU use, and request execution in one message. Replace the path, device ID, and time budget with your own.
+[Install the skill](#installation-and-demo) and open Codex in your project. Replace the example plan path and fill in the GPU IDs, overall time limit, and per-GPU concurrency limit to start a multi-GPU run.
 
 ```text
 I approve the current version of plans/experiment.md. The research question and design are settled.
-I authorize GPU 0 for this run for up to 4 hours from first use, with at most one GPU job at a time.
-Use $experiment-run to execute this plan. Check the environment and resources first, then run the pilot, execute the plan, and summarize the results.
-If you need another GPU, more time, or a change to the plan, pause the affected work and ask me first.
+I authorize this multi-GPU run on devices ____ (enter comma-separated GPU IDs).
+Limit the entire run to ____ hours from first use of any GPU, with at most ____ concurrent jobs per GPU.
+
+Use $experiment-run to execute this plan. Check the environment and resources, then run the pilot.
+Spread independent ready tasks across the authorized GPUs first. Increase concurrency within each GPU's verified safe capacity.
+Summarize the results when done. If you need an unlisted GPU, a higher concurrency limit, more time, or a change to the plan, pause the affected work and ask me first.
 ```
 
-The lead first checks the plan version, entry point, authorization, and stop conditions. An explicit, valid human grant covers work within its scope without repeated confirmation. If GPU permission is missing, the lead explains what resources it needs and waits for authorization before using a GPU.
+The lead first checks the plan version, entry point, authorization, and stop conditions. **Blank fields never grant unlimited access.** An explicit, valid human grant covers work within its scope without repeated confirmation. If the scope is unclear, the lead asks for clarification before using any GPU.
 
 **Want a readiness check first?** Try this request.
 
