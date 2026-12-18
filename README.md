@@ -7,7 +7,49 @@
 > [!IMPORTANT]
 > **GPU use requires explicit human authorization.** Plan approval alone covers the experimental design. Neither the lead nor a subagent can grant itself GPU access, even when a device is idle. Hardware pilots, production runs, concurrency probes, and retries must all stay within the authorized scope.
 
-[Quick start](#quick-start) · [Tasks](#break-the-work-into-tasks) · [Agents](#how-many-subagents-to-use) · [Monitoring](#how-monitoring-works) · [Token savings](#how-token-savings-work) · [Troubleshooting](#troubleshooting) · [Installation and demo](#installation-and-demo)
+[Quick start](#quick-start) · [Workflow](#workflow) · [Tasks](#break-the-work-into-tasks) · [GPU scheduling](#why-two-queues) · [Agents](#how-many-subagents-to-use) · [Monitoring](#how-monitoring-works) · [Token savings](#how-token-savings-work) · [Troubleshooting](#troubleshooting) · [Installation and demo](#installation-and-demo)
+
+## Workflow
+
+**Invoke `$experiment-run` at step 2, after you approve the plan.** The lead agent reads [SKILL.md](SKILL.md) before breaking the plan into tasks. Your project's runner and scheduler launch the jobs. Local tools watch them and alert the lead when a decision is needed.
+
+<p align="center">
+  <a href="assets/experiment-run-workflow.en.png"><img src="assets/experiment-run-workflow.en.png" width="520" alt="Six steps from human approval to a verified report. Invoke $experiment-run at step 2, split tasks and rehearse on CPU, then check GPU permission before pilots, multi-GPU execution and monitoring."></a>
+</p>
+
+**The red bar marks the GPU permission check.** You can approve the plan, authorize specific GPUs, and request execution in one message. If the grant already covers the work, the lead proceeds without asking again. If the plan must change or a resource limit would be exceeded, the lead pauses the affected work and asks you to decide.
+
+<details>
+<summary>Follow a multi-GPU run through authorization, pilot checks, recovery, and sign-off</summary>
+
+```mermaid
+flowchart TD
+    PLAN["1 · Human approves the plan"] --> SKILL["2 · Invoke $experiment-run"]
+    SKILL --> CHECK["3 · Map dependencies, delegate as needed and rehearse on CPU"]
+    CHECK -->|Checks pass| GPU{"Did the user authorize this GPU work?"}
+    GPU -->|No| ASK["Pause GPU work and ask the user"]
+    ASK -->|Grant updated| GPU
+    GPU -->|Yes| PILOT["4 · Check resources, run a pilot and test a small batch"]
+    PILOT --> PASS{"Validation passed?"}
+    PASS -->|No| FIX["Diagnose the failure and fix it within scope"]
+    CHECK -->|Checks fail| FIX
+    FIX -->|Recheck affected steps| CHECK
+    PASS -->|Yes| RUN["Schedule ready jobs across authorized GPUs"]
+    RUN --> MON["5 · Monitor the run and all concurrency probes"]
+    MON --> STATE{"What needs attention?"}
+    STATE -->|Work in progress| MON
+    STATE -->|Alert or disconnect| REC["Check job ownership, outputs and remaining budget"]
+    REC -->|Reattached or safely recovered| MON
+    REC -->|Outside scope| HOLD["Pause affected work for a human decision"]
+    STATE -->|All queues settled| VERIFY["6 · Verify outputs and check resource release"]
+    VERIFY --> REPORT["Report results, costs, failures and gaps"]
+    style SKILL fill:#ffdf75,stroke:#986000,color:#142536
+    style GPU fill:#ffd6cf,stroke:#b83723,color:#571909
+```
+
+If a job's state is uncertain, the lead records `UNKNOWN` and resolves the conflicting evidence before retrying. Independent, authorized work can continue. See [troubleshooting](#troubleshooting) for specific cases.
+
+</details>
 
 ## Quick start
 
@@ -32,26 +74,32 @@ $experiment-run Review my approved plans/experiment.md in read-only mode. List d
 I do not authorize GPU use. Do not launch any experiments.
 ```
 
-**Who watches the jobs, and who makes decisions?** Once connected to your scheduler and monitoring tools, local processes track queues, resource use, and heartbeats. The lead agent verifies alerts, investigates failures, and decides whether to increase concurrency within the authorized limits.
-
-![The experiment queue, concurrency probes, GPU scheduler, recovery alerts, and lead agent health feed an event monitor. The lead agent can read pending events directly or use an optional observer.](assets/experiment-run.en.png)
-
 ## Break the work into tasks
 
-Start with two questions. **Whose output does this step need? If it fails, how little work can we repeat?** Separate tasks that can be verified and recovered independently. Wait only when a step needs an upstream result or a required check.
+**What does this step depend on? If it fails, how little work can we repeat?** The lead uses these questions to build a directed acyclic graph (DAG) of tasks. Each dependency points to an input, permission, or check that a specific task needs. The six steps below match the [illustration](#workflow).
 
-| Stage | Work | Evidence to proceed |
+| Step | Who does what | What to verify |
 | --- | --- | --- |
-| 1. Verify the plan and permissions | Check inputs, comparison rules, access permissions, budgets, and stop conditions against the human-approved version. | Separate entries for plan approval and GPU authorization in the [run record](references/run-record.md). |
-| 2. Map dependencies | Identify tasks, owners, inputs, and outputs. Mark parallel branches and estimate when the first GPU can start work. | Each dependency points to a required artifact, authorization, or safety check. |
-| 3. Validate at small scale | Run static checks, a CPU simulation, and a fresh-process rehearsal. Where applicable and authorized, measure hardware use, run one pilot, then a small batch. | The real entry point works, outputs pass checks, and resource peaks are recorded. |
-| 4. Launch the batch | Queue ready work. Test extra load separately before raising concurrency. | Each attempt has an ID, a resource reservation, and its own output directory. |
-| 5. Monitor and recover | Check progress from startup. After verifying the first useful result, leave routine sampling to local processes. | Each incident can be traced to a task, an attempt, and the original evidence. |
-| 6. Verify and report | Reconcile results, missing work, failures, and resource release before reporting. | Expected tasks match recorded outputs, with open issues listed separately. |
+| 1. Approve the plan | You settle the question, comparison rules, inputs, and definition of done. | The exact plan revision and stopping criteria are clear. |
+| 2. Invoke the skill | The lead checks the requested action, runner, permissions, and budget. | The [run record](references/run-record.md) captures plan approval and GPU authorization separately. A read-only review can identify dependencies without launching jobs. |
+| 3. Split the work | The lead identifies parallel branches, assigns owners, estimates the earliest GPU start, and runs static checks, a CPU simulation, and a fresh-process rehearsal. | Each task has inputs, expected outputs, and a recovery point. The real command works in a fresh process. |
+| 4. Pilot, then scale | The lead verifies GPU permission and available resources, measures capacity if needed, then runs a pilot and a small batch before full dispatch. | Outputs and resource peaks pass checks. Each attempt has its own ID, reservation, and output directory. |
+| 5. Monitor and recover | The lead verifies the first useful update. Local tools track all queues. On an alert, the lead checks the original records before intervening. | A first successful epoch confirms startup only. Recovery stays within the remaining authorization and retry budget. |
+| 6. Verify and report | The lead checks each expected result, requests independent review where warranted, and confirms resource release. | The report lists findings, costs, missing results, and unresolved failures. A completed run can still show no improvement. |
 
 Suppose two independent branches share a verified input. Both can start as soon as that input is ready. Whichever finishes first can validate its outputs immediately. Only the comparison needs both results. If report generation fails, regenerate it from the verified outputs.
 
 ### Why two queues?
+
+```mermaid
+flowchart TD
+    S["Scheduler checks authorized GPUs and available capacity"] --> P["Experiment queue"]
+    S -->|If authorized and useful| T["Concurrency probe queue"]
+    P --> RUN["Spread ready jobs across GPUs, then fill verified slots"]
+    T --> N{"Is N + 1 safe on this GPU?"}
+    N -->|Yes| MORE["Use the new limit for eligible jobs"]
+    N -->|No| KEEP["Keep the last verified limit"]
+```
 
 - **The experiment queue** runs the planned work. The scheduler spreads ready jobs across eligible GPUs with enough headroom, then fills each device up to its verified safe concurrency.
 - **The concurrency probe queue** tests whether one GPU can safely run another job. With permission and budget, keep `N` comparable jobs running and add one probe. Check actual overlap, peak memory, numerical agreement, and progress before adopting `N+1`.
@@ -61,6 +109,15 @@ Both queues share a resource budget and record outcomes separately. If a probe f
 ## How many subagents to use
 
 **Start with one lead agent and at most two active subagents.** The lead owns the budget, checks permissions, handles incidents, and signs off on results. Reuse the two slots across stages. Typically, one subagent handles an independent task while another checks evidence or observes. Short jobs can use the lead alone.
+
+```text
+You approve the plan and set GPU limits
+└── Lead agent selects roles as needed
+    ├── Implementer       Fix and test one component
+    ├── Reviewer          Check critical changes independently
+    ├── Results verifier  Reconcile outputs with the task list
+    └── Observer          Relay one event or timeout
+```
 
 | Role | Suggested count | When to use it | Deliverable |
 | --- | --- | --- | --- |
@@ -91,6 +148,11 @@ The lead must verify every alert. Subagents may not retry jobs or increase resou
 
 One check covers the active controller, the experiment queue, and all registered probe queues. Routine heartbeats stay local. Signals that need a decision reach the lead through one interface.
 
+![The experiment queue, concurrency probes, GPU scheduler, recovery alerts, and lead agent health feed an event monitor. The lead agent can read pending events directly or use an optional observer.](assets/experiment-run.en.png)
+
+<details>
+<summary>View the monitoring flow as text</summary>
+
 ```text
 Experiment queue   ──────┐
 Concurrency probes ──────┤
@@ -104,6 +166,8 @@ Lead agent health  ──────┘          │
                          ▼                     ▼
                  Optional observer         Lead agent
 ```
+
+</details>
 
 **The lead can check directly or delegate one bounded wait to an observer.** The observer only forwards the signal. The lead checks the original evidence before acknowledging an alert, repairing a fault, or retrying a job.
 
@@ -161,7 +225,9 @@ python3 -B examples/monitor_tokens.py
 | Logs have gone quiet | Job identity, process start time, heartbeat, progress counters, and recent artifacts. | Keep observing if work is advancing. Mark uncertain outcomes `UNKNOWN` and reconcile before retrying. |
 | The session disconnected | Whether jobs are still running and whether saved outputs match the inputs and code revision. | Reattach to live jobs, reuse verified results, and recover only confirmed missing work within scope. |
 | The same error keeps recurring | First failure, root cause, previous retry counts, and repair history. | Fix deterministic faults and run focused tests. Retry unchanged only for confirmed transient failures within budget. |
+| A grant expired or a limit was reached | Approved devices, operations, remaining time, and per-device limits. | Pause affected work. Ask the user for a revised grant before exceeding the original scope. |
 | The main queue finished but probes or alerts remain | Probe queues, pending events, outputs, and reservations. | Check every branch. After `PRODUCTION_DONE`, verify the remaining work before closing the run. |
+| Report generation failed | Coverage and integrity of the saved outputs. | Regenerate the report from verified results. Preserve the original attempts. |
 
 ## Installation and demo
 
