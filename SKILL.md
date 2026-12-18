@@ -1,28 +1,48 @@
 ---
 name: experiment-run
-description: "Plan, review, run, monitor, resume, or report on reproducible experiments. Use for ablations, parameter sweeps, benchmarks, shared GPU queues, stalled jobs, and recovery after interruption. Planning or checking status alone never authorizes a launch."
+description: "Execute a human-approved experiment plan once the research question is settled. Check readiness, run, monitor, recover, or report on experiments. GPU use requires explicit human authorization for the run."
 ---
 
 # Experiment Run
 
-Start with the user's requested action and the project's existing experiment
-rules. Identify the actual plan, runner, data policy and evidence available
-in this workspace. Use the project's verified interfaces. The bundled scripts
-provide advice and read-only observations. They cannot enforce a budget,
-allocate hardware, launch a job or certify a result.
+Start from a settled research question and the exact plan a human approved.
+Use the project's verified runner, data policy and experiment rules. The
+bundled scripts provide advice and read-only observations. They cannot
+enforce a budget, allocate hardware, launch a job or certify a result.
+
+## Before execution
+
+1. Identify the approved plan revision and the user's requested action.
+   If the question is open, the plan is a draft or approval is unclear,
+   identify the missing decision and wait for human confirmation before
+   launching. Keep readiness reviews and status checks read-only.
+2. **Require explicit human authorization before using a GPU.** The user
+   may approve the plan, grant GPU use and request execution in one message.
+   A verified, still-valid human grant for this run also suffices. Plan
+   approval alone, idle hardware, a scheduling recommendation, an example
+   in the documentation or a subagent's decision cannot grant GPU access.
+3. Check that the grant covers the intended devices or pool, operations
+   and budget. Apply it to GPU canaries, pilots, production, probes, retries
+   and resumed work. Reuse valid permission within scope. If absent, expired
+   or insufficient, explain what is needed and ask the human before using
+   those resources. Continue only independent, authorized work.
+4. Keep the approved design fixed. If the comparison, data roles or selection
+   rules must change, pause affected work and obtain approval for the revision.
+   GPU permission does not extend data access or authorize downloads.
 
 | Request | Do this | Stop at |
 | --- | --- | --- |
-| Plan or review | Check the design and dependencies below. | A proposed plan, gaps and first runnable step. |
-| Run | Confirm scope and apply the relevant gates below. | Verified completion, handoff or a concrete limit. |
+| Check readiness | Compare the approved plan with dependencies and available capabilities. | Gaps, resource needs and the first runnable step. No dispatch. |
+| Run | Verify plan approval and applicable permissions, then apply the checks below. | Verified completion, handoff or a concrete limit. |
 | Check status | Read the active attempt using [monitoring](references/monitoring.md). | Evidence, uncertainty and next check. Leave jobs untouched. |
 | Resume or repair | Reconcile ownership and outputs before acting. | Only the authorized recovery scope. |
 | Report | Validate saved outputs against the expected runs. | Findings, limitations and evidence links. |
 
-## Design the comparison
+## Translate the approved plan into tasks
 
-1. Name the question, baseline, variables, controls, data roles, metric,
-   aggregation, tie rule, expected configurations and stopping criteria.
+1. Extract the question, baseline, variables, controls, data roles, metric,
+   aggregation, tie rule, expected configurations and stopping criteria from
+   the plan where applicable. Flag material gaps instead of guessing.
    Keep held-out evaluation sealed until selection is locked and access is
    authorized. Never tune on that evaluation.
 2. Map the work into independently recoverable steps. For each serial edge,

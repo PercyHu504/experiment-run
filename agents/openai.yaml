@@ -1,4 +1,4 @@
 interface:
   display_name: "experiment-run"
-  short_description: "Run reviewed experiments with staged, recoverable execution"
-  default_prompt: "Use $experiment-run to execute the reviewed plan and spec I provide within the authorized resource budget."
+  short_description: "Execute human-approved plans with explicit GPU permission"
+  default_prompt: "Use $experiment-run to check the approved plan and execute it within scope, using GPUs only with my explicit authorization."

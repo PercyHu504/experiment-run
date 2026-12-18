@@ -1,5 +1,10 @@
 # Shared GPU rollout
 
+**GPU work requires explicit human authorization.** Verify that the grant
+covers this run, the chosen devices, the intended operation and the remaining
+budget. Check it before the first GPU measurement and before expanding or
+resuming work. Plan approval or a `TRIAL` recommendation alone grants no access.
+
 Use the project's trusted scheduler, resource reservations and stop controls.
 The [concurrency helper](../scripts/next_concurrency.py) only evaluates a
 supplied snapshot. It has no device access and cannot validate the inputs.

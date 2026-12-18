@@ -9,6 +9,8 @@ start jobs or configure a scheduler.
 | Field | What to record |
 | --- | --- |
 | Study ID and goal | Stable identifier, question, deliverable and definition of done |
+| Plan approval | Exact plan revision, settled research question and evidence of human confirmation |
+| GPU authorization | Record the human grant separately, with covered devices, operations, limits and remaining budget. Mark missing permission explicitly or record CPU-only scope. |
 | Scope | Approved actions, data roles, access limits, resource ceiling, deadline and stop conditions |
 | Inputs | Code and data revisions, environment, effective command, configuration and signatures |
 | Comparison, if applicable | Controls, metric, aggregation, selection rule, ties and when held-out access may open |

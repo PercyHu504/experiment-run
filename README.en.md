@@ -2,11 +2,34 @@
 
 # Experiment Run
 
-An AI coding agent skill for long-running experiments. Break a plan into tasks you can verify independently, schedule work on shared resources, and resume from the last confirmed result after an interruption.
+**Experiment Run starts with a settled research question and a plan that a human has approved.** You decide what to test, how to compare results, and what counts as done. The skill breaks that plan into tasks, coordinates execution within budget, monitors progress, and helps you recover after interruptions.
 
-**Who watches the jobs, and who makes decisions?** Once connected to your scheduler and monitoring tools, local processes track queues, resource use, and heartbeats. The lead agent decides when to increase concurrency, investigates failures, and checks whether all expected results are present.
+> [!IMPORTANT]
+> **GPU use requires explicit human authorization.** Plan approval alone covers the experimental design. Neither the lead nor a subagent can grant itself GPU access, even when a device is idle. Hardware pilots, production runs, concurrency probes, and retries must all stay within the authorized scope.
 
-[Tasks](#break-the-work-into-tasks) · [Agents](#how-many-subagents-to-use) · [Monitoring](#how-monitoring-works) · [Token savings](#how-token-savings-work) · [Troubleshooting](#troubleshooting) · [Get started](#get-started)
+[Quick start](#quick-start) · [Tasks](#break-the-work-into-tasks) · [Agents](#how-many-subagents-to-use) · [Monitoring](#how-monitoring-works) · [Token savings](#how-token-savings-work) · [Troubleshooting](#troubleshooting) · [Installation and demo](#installation-and-demo)
+
+## Quick start
+
+[Install the skill](#installation-and-demo) and open Codex in your project. You can confirm the plan, authorize GPU use, and request execution in one message. Replace the path, device ID, and time budget with your own.
+
+```text
+I approve the current version of plans/experiment.md. The research question and design are settled.
+I authorize GPU 0 for this run for up to 4 hours from first use, with at most one GPU job at a time.
+Use $experiment-run to execute this plan. Check the environment and resources first, then run the pilot, execute the plan, and summarize the results.
+If you need another GPU, more time, or a change to the plan, pause the affected work and ask me first.
+```
+
+The lead first checks the plan version, entry point, authorization, and stop conditions. An explicit, valid human grant covers work within its scope without repeated confirmation. If GPU permission is missing, the lead explains what resources it needs and waits for authorization before using a GPU.
+
+**Want a readiness check first?** Try this request.
+
+```text
+$experiment-run Review my approved plans/experiment.md in read-only mode. List dependencies, resource requirements, and blockers.
+I do not authorize GPU use. Do not launch any experiments.
+```
+
+**Who watches the jobs, and who makes decisions?** Once connected to your scheduler and monitoring tools, local processes track queues, resource use, and heartbeats. The lead agent verifies alerts, investigates failures, and decides whether to increase concurrency within the authorized limits.
 
 ![The experiment queue, concurrency probes, GPU scheduler, recovery alerts, and lead agent health feed an event monitor. The lead agent can read pending events directly or use an optional observer.](assets/experiment-run.en.png)
 
@@ -16,7 +39,7 @@ Start with two questions. **Whose output does this step need? If it fails, how l
 
 | Stage | Work | Evidence to proceed |
 | --- | --- | --- |
-| 1. Define scope | Agree on the goal, inputs, comparison rules, access permissions, compute budget, and stop conditions. | A [run record](references/run-record.md) that others can check. |
+| 1. Verify the plan and permissions | Check inputs, comparison rules, access permissions, budgets, and stop conditions against the human-approved version. | Separate entries for plan approval and GPU authorization in the [run record](references/run-record.md). |
 | 2. Map dependencies | Identify tasks, owners, inputs, and outputs. Mark parallel branches and estimate when the first GPU can start work. | Each dependency points to a required artifact, authorization, or safety check. |
 | 3. Validate at small scale | Run static checks, a CPU simulation, and a fresh-process rehearsal. Where applicable and authorized, measure hardware use, run one pilot, then a small batch. | The real entry point works, outputs pass checks, and resource peaks are recorded. |
 | 4. Launch the batch | Queue ready work. Test extra load separately before raising concurrency. | Each attempt has an ID, a resource reservation, and its own output directory. |
@@ -54,7 +77,7 @@ Use strong reasoning models for complex debugging and independent review. Prefer
 If your host supports delegation, adapt this prompt. The numbers are suggestions subject to host limits. To use only the lead agent, set the limit to zero and omit the delegations.
 
 ```text
-$experiment-run Review the current experiment plan without launching any jobs.
+$experiment-run Check whether the human-approved plan is ready to run. Do not launch jobs or use GPUs.
 Use at most two subagents at once. Have one check dependencies and the other independently verify the resource budget.
 List what can run in parallel, what must wait, and where to resume if each step fails.
 If execution is later authorized, use at most one lightweight observer during stable periods, with 600-second windows.
@@ -137,7 +160,7 @@ python3 -B examples/monitor_tokens.py
 | The same error keeps recurring | First failure, root cause, previous retry counts, and repair history. | Fix deterministic faults and run focused tests. Retry unchanged only for confirmed transient failures within budget. |
 | The main queue finished but probes or alerts remain | Probe queues, pending events, outputs, and reservations. | Check every branch. After `PRODUCTION_DONE`, verify the remaining work before closing the run. |
 
-## Get started
+## Installation and demo
 
 Clone the repository into your [personal Codex skills directory](https://developers.openai.com/codex/skills/). If a skill with the same name is already installed, check which version you want to use first.
 
@@ -145,7 +168,7 @@ Clone the repository into your [personal Codex skills directory](https://develop
 git clone https://github.com/PercyHu504/experiment-run.git ~/.agents/skills/experiment-run
 ```
 
-In your project, type `$` and select `experiment-run`. Try the [role assignment prompt](#customize-the-roles) above, or ask the agent to check existing work.
+In your project, type `$` and select `experiment-run`. Use the [quick start](#quick-start) to authorize execution or [customize the roles](#customize-the-roles). For existing work, try this read-only request.
 
 ```text
 $experiment-run Inspect the task inventory and status records for this run in read-only mode.
