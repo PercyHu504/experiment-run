@@ -2,12 +2,32 @@
 
 # Experiment Run
 
-**Experiment Run starts with a settled research question and a plan that a human has approved.** You decide what to test, how to compare results, and what counts as done. The skill breaks that plan into tasks, coordinates execution within budget, monitors progress, and helps you recover after interruptions.
+Use this Codex skill to run, monitor, and resume a human-approved experiment plan once the research question is settled.
 
-> [!IMPORTANT]
-> **GPU use requires explicit human authorization.** Plan approval alone covers the experimental design. Neither the lead nor a subagent can grant itself GPU access, even when a device is idle. Hardware pilots, production runs, concurrency probes, and retries must all stay within the authorized scope.
+## Quick start
 
-[Quick start](#quick-start) · [Workflow](#workflow) · [Tasks](#break-the-work-into-tasks) · [GPU scheduling](#why-two-queues) · [Agents](#how-many-subagents-to-use) · [Monitoring](#how-monitoring-works) · [Token savings](#how-token-savings-work) · [Troubleshooting](#troubleshooting) · [Installation and demo](#installation-and-demo)
+**1. Install the skill from your terminal.**
+
+```bash
+git clone https://github.com/PercyHu504/experiment-run.git ~/.agents/skills/experiment-run
+```
+
+**2. Open Codex in your project and start a multi-GPU run.** Replace the plan path, separate GPU IDs with commas, and fill in both limits.
+
+```text
+$experiment-run I authorize you to run my approved plan at plans/experiment.md
+on GPUs ____ for up to ____ hours total, with at most ____ concurrent jobs per GPU.
+```
+
+**GPU use requires explicit human authorization.** [Check readiness without using a GPU](#read-only-checks)
+
+## What you gain
+
+- **Keep long runs on track.** Local checks flag stalls, and saved job IDs let the lead reconnect to running jobs without starting them twice. [Monitoring and recovery](#monitoring-and-recovery-for-long-runs)
+- **Spend fewer tokens.** Keeping routine checks local cut input tokens for monitoring messages by **81.7%** in a simulation with one alert every five minutes. [Method and results](#how-token-savings-work)
+- **Wait less for shared GPUs.** Your scheduler rechecks all authorized GPUs and requests newly available capacity for ready jobs. [Scheduling under contention](#scheduling-on-shared-gpus)
+
+[Workflow](#workflow) · [Tasks](#break-the-work-into-tasks) · [Agents](#how-many-subagents-to-use) · [Troubleshooting](#troubleshooting) · [Local demo](#local-demo)
 
 ## Workflow
 
@@ -17,7 +37,9 @@
   <a href="assets/experiment-run-workflow.en.png"><img src="assets/experiment-run-workflow.en.png" width="520" alt="Six steps from human approval to a verified report. Invoke $experiment-run at step 2, split tasks and rehearse on CPU, then check GPU permission before pilots, multi-GPU execution and monitoring."></a>
 </p>
 
-**The red bar marks the GPU permission check.** You can approve the plan, authorize specific GPUs, and request execution in one message. If the grant already covers the work, the lead proceeds without asking again. If the plan must change or a resource limit would be exceeded, the lead pauses the affected work and asks you to decide.
+**The red bar marks the GPU permission check.** You can approve the plan and grant GPU access in one message. The time limit applies to the entire run, starting when the first GPU is used. Blank fields never grant unlimited access. If the scope is unclear, the lead asks before using a GPU.
+
+The same limits cover hardware checks, pilots, production runs, concurrency probes, retries, and resumed work. No agent can grant itself access. Within the approved scope the lead proceeds without asking again. If the plan must change or a limit needs to increase, the lead pauses the affected work for your decision.
 
 <details>
 <summary>Follow a multi-GPU run through authorization, pilot checks, recovery, and sign-off</summary>
@@ -51,29 +73,6 @@ If a job's state is uncertain, the lead records `UNKNOWN` and resolves the confl
 
 </details>
 
-## Quick start
-
-[Install the skill](#installation-and-demo) and open Codex in your project. Replace the example plan path and fill in the GPU IDs, overall time limit, and per-GPU concurrency limit to start a multi-GPU run.
-
-```text
-I approve the current version of plans/experiment.md. The research question and design are settled.
-I authorize this multi-GPU run on devices ____ (enter comma-separated GPU IDs).
-Limit the entire run to ____ hours from first use of any GPU, with at most ____ concurrent jobs per GPU.
-
-Use $experiment-run to execute this plan. Check the environment and resources, then run the pilot.
-Spread independent ready tasks across the authorized GPUs first. Increase concurrency within each GPU's verified safe capacity.
-Summarize the results when done. If you need an unlisted GPU, a higher concurrency limit, more time, or a change to the plan, pause the affected work and ask me first.
-```
-
-The lead first checks the plan version, entry point, authorization, and stop conditions. **Blank fields never grant unlimited access.** An explicit, valid human grant covers work within its scope without repeated confirmation. If the scope is unclear, the lead asks for clarification before using any GPU.
-
-**Want a readiness check first?** Try this request.
-
-```text
-$experiment-run Review my approved plans/experiment.md in read-only mode. List dependencies, resource requirements, and blockers.
-I do not authorize GPU use. Do not launch any experiments.
-```
-
 ## Break the work into tasks
 
 **What does this step depend on? If it fails, how little work can we repeat?** The lead uses these questions to build a directed acyclic graph (DAG) of tasks. Each dependency points to an input, permission, or check that a specific task needs. The six steps below match the [illustration](#workflow).
@@ -88,6 +87,12 @@ I do not authorize GPU use. Do not launch any experiments.
 | 6. Verify and report | The lead checks each expected result, requests independent review where warranted, and confirms resource release. | The report lists findings, costs, missing results, and unresolved failures. A completed run can still show no improvement. |
 
 Suppose two independent branches share a verified input. Both can start as soon as that input is ready. Whichever finishes first can validate its outputs immediately. Only the comparison needs both results. If report generation fails, regenerate it from the verified outputs.
+
+### Scheduling on shared GPUs
+
+Suppose a ready job is waiting for a busy GPU. If another authorized GPU frees up first, the project scheduler can start the job there. It periodically rechecks the full pool, including devices that were busy when the run began.
+
+Before launch, the scheduler verifies memory headroom, quotas, and existing reservations, then reserves capacity for the job in one operation. If another user gets the slot first, it checks the remaining devices. Running jobs and other users' reservations stay in place. See the [placement rules](references/rollout.md#choose-the-next-placement).
 
 ### Why two queues?
 
@@ -173,9 +178,13 @@ Lead agent health  ──────┘          │
 
 For example, the main experiment can keep running while a concurrency probe runs out of memory. Watching only the experiment queue could hide that alert. The monitor returns the signal and its source so the lead can investigate the failed expansion while healthy jobs continue.
 
+### Monitoring and recovery for long runs
+
 - **At startup and critical decisions**, the lead checks directly. A first valid result confirms startup. The whole batch still needs verification.
 - **During stable periods**, try a 600-second [observation window](references/observer.md). The helper supports 90–3,600 seconds and reserves the final 60 seconds for delivery. If the observer disappears or misses its deadline, the lead reads the current state directly.
 - **If the lead misses a deadline**, an integrated [independent watchdog](references/watchdog.md) keeps the alert open. A standby recipient can confirm delivery. The lead still needs to investigate and resolve the original alert.
+
+**After a disconnect**, the lead compares the scheduler job ID or process identity with the [run record](references/run-record.md). It reconnects to live jobs and reuses verified outputs. If the evidence conflicts, the lead marks the task `UNKNOWN` and investigates before retrying. Independent work can continue within its budget. See [troubleshooting](#troubleshooting).
 
 The diagram shows a fully integrated setup. This repository provides orchestration guidance, concurrency recommendations, and [read-only monitoring](references/monitoring.md). Your project or platform supplies job launch, reservations, durable event storage, and background supervision. Installing the skill starts no services.
 
@@ -231,13 +240,18 @@ python3 -B examples/monitor_tokens.py
 
 ## Installation and demo
 
-Clone the repository into your [personal Codex skills directory](https://developers.openai.com/codex/skills/). If a skill with the same name is already installed, check which version you want to use first.
+Use the [quick start](#quick-start) to install in your [personal Codex skills directory](https://developers.openai.com/codex/skills/). If you already have a skill with this name, check which version you want to use. In your project, type `$` in Codex and select `experiment-run`.
 
-```bash
-git clone https://github.com/PercyHu504/experiment-run.git ~/.agents/skills/experiment-run
+### Read-only checks
+
+Before launch, ask the lead to check the plan without using any GPUs.
+
+```text
+$experiment-run Check plans/experiment.md for missing dependencies, permissions, and resources.
+Read only. Do not launch jobs or use GPUs.
 ```
 
-In your project, type `$` and select `experiment-run`. Use the [quick start](#quick-start) to authorize execution or [customize the roles](#customize-the-roles). For existing work, try this read-only request.
+For an existing run, ask for a status check.
 
 ```text
 $experiment-run Inspect the task inventory and status records for this run in read-only mode.
