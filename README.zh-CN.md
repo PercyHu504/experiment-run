@@ -6,10 +6,10 @@
 
 ## 快速开始
 
-**1. 在终端安装 Skill**
+**1. 在终端安装到 Codex。** 使用 [skills CLI](https://skills.sh/docs/cli) 或[通过 Git 安装](#通过-git-安装)。
 
 ```bash
-git clone https://github.com/PercyHu504/experiment-run.git ~/.agents/skills/experiment-run
+npx skills add PercyHu504/experiment-run -a codex -g
 ```
 
 **2. 在项目中打开 Codex，启动多卡实验。** 替换计划路径，填入 GPU 编号（用逗号分隔）、总时限和每卡并发上限。
@@ -240,7 +240,17 @@ python3 -B examples/monitor_tokens.py
 
 ## 安装与试用
 
-按[快速开始](#快速开始)将 Skill 安装到 [Codex 的个人技能目录](https://developers.openai.com/codex/skills/)。如果已有同名 Skill，先确认要使用的版本。在项目中打开 Codex，输入 `$` 并选择 `experiment-run`。
+[快速开始](#快速开始)会为当前用户安装 Skill。两种安装方式任选其一。如果已有同名 Skill，安装前先确认要使用的版本。
+
+### 通过 Git 安装
+
+没有安装 Node.js 时，可以直接把仓库克隆到 [Codex 的个人技能目录](https://developers.openai.com/codex/skills/)。
+
+```bash
+git clone https://github.com/PercyHu504/experiment-run.git ~/.agents/skills/experiment-run
+```
+
+在项目中打开 Codex，输入 `$` 并选择 `experiment-run`。
 
 ### 只读检查
 

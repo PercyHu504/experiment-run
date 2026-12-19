@@ -1,6 +1,6 @@
 ---
 name: experiment-run
-description: "Execute a human-approved experiment plan once the research question is settled. Check readiness, run, monitor, recover, or report on experiments. GPU use requires explicit human authorization for the run."
+description: "Run, monitor, and resume long-running experiments from a human-approved plan once the research question is settled. Use for readiness checks, shared multi-GPU scheduling, event-driven monitoring, failure recovery, and result verification or reporting. GPU use requires explicit human authorization for the run."
 ---
 
 # Experiment Run

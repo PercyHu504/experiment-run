@@ -6,10 +6,10 @@ Use this Codex skill to run, monitor, and resume a human-approved experiment pla
 
 ## Quick start
 
-**1. Install the skill from your terminal.**
+**1. Install for Codex** with the [skills CLI](https://skills.sh/docs/cli) or [use Git](#install-with-git).
 
 ```bash
-git clone https://github.com/PercyHu504/experiment-run.git ~/.agents/skills/experiment-run
+npx skills add PercyHu504/experiment-run -a codex -g
 ```
 
 **2. Open Codex in your project and start a multi-GPU run.** Replace the plan path, separate GPU IDs with commas, and fill in both limits.
@@ -240,7 +240,17 @@ python3 -B examples/monitor_tokens.py
 
 ## Installation and demo
 
-Use the [quick start](#quick-start) to install in your [personal Codex skills directory](https://developers.openai.com/codex/skills/). If you already have a skill with this name, check which version you want to use. In your project, type `$` in Codex and select `experiment-run`.
+The [quick start](#quick-start) installs the skill for your user account. Choose one installation method. If you already have a skill with this name, check which version you want to use before installing.
+
+### Install with Git
+
+To install without Node.js, clone the repository into your [personal Codex skills directory](https://developers.openai.com/codex/skills/).
+
+```bash
+git clone https://github.com/PercyHu504/experiment-run.git ~/.agents/skills/experiment-run
+```
+
+Open Codex in your project, type `$`, and select `experiment-run`.
 
 ### Read-only checks
 
